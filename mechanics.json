@@ -1,0 +1,150 @@
+{
+ "version": 1,
+ "values": [
+  {
+   "name": "listen port",
+   "group": "connection",
+   "value": 7070,
+   "unit": "port",
+   "source": "ad.anynet.listen_port, sub_10068b6cc (default value not found in code)",
+   "estimated": true
+  },
+  {
+   "name": "port fallback range",
+   "group": "connection",
+   "value": 10,
+   "unit": "ports",
+   "estimated": true
+  },
+  {
+   "name": "direct connections allowed",
+   "group": "connection",
+   "value": true,
+   "source": "ad.anynet.direct, -[ADSettingsConnectionController allowDirectPressed:]"
+  },
+  {
+   "name": "session code length",
+   "group": "connection",
+   "value": 9,
+   "unit": "digits",
+   "estimated": true
+  },
+  {
+   "name": "connect timeout",
+   "group": "connection",
+   "value": 10,
+   "unit": "s",
+   "estimated": true
+  },
+  {
+   "name": "accept timeout",
+   "group": "connection",
+   "value": 60,
+   "unit": "s",
+   "estimated": true
+  },
+  {
+   "name": "sessions at once",
+   "group": "connection",
+   "value": 1,
+   "estimated": true
+  },
+  {
+   "name": "accept button",
+   "group": "controls",
+   "value": "Accetto",
+   "source": "it.lproj/Localizable.strings ad.accept.btn.accept"
+  },
+  {
+   "name": "dismiss button",
+   "group": "controls",
+   "value": "Rifiuta",
+   "source": "it.lproj/Localizable.strings ad.accept.btn.dismiss"
+  },
+  {
+   "name": "connect button",
+   "group": "controls",
+   "value": "Connetti",
+   "source": "it.lproj/Localizable.strings ad.connect.connect.btn"
+  },
+  {
+   "name": "allow keyboard and mouse",
+   "group": "permissions",
+   "value": true,
+   "source": "ad.accept.auth.control"
+  },
+  {
+   "name": "allow clipboard",
+   "group": "permissions",
+   "value": true,
+   "source": "ad.accept.auth.clipboard"
+  },
+  {
+   "name": "frame interval",
+   "group": "video",
+   "value": 50,
+   "unit": "ms",
+   "estimated": true
+  },
+  {
+   "name": "jpeg quality",
+   "group": "video",
+   "value": 70,
+   "unit": "%",
+   "estimated": true
+  },
+  {
+   "name": "max frame width",
+   "group": "video",
+   "value": 1920,
+   "unit": "px",
+   "estimated": true
+  },
+  {
+   "name": "wheel step",
+   "group": "input",
+   "value": 20,
+   "unit": "points per step",
+   "estimated": true
+  },
+  {
+   "name": "clipboard poll",
+   "group": "clipboard",
+   "value": 500,
+   "unit": "ms",
+   "estimated": true
+  },
+  {
+   "name": "key exchange",
+   "group": "security",
+   "value": "SPAKE2 Ed25519",
+   "estimated": true
+  },
+  {
+   "name": "cipher",
+   "group": "security",
+   "value": "ChaCha20-Poly1305",
+   "estimated": true
+  },
+  {
+   "name": "router port opening",
+   "group": "connection",
+   "value": "UPnP",
+   "estimated": true
+  },
+  {
+   "name": "router lease",
+   "group": "connection",
+   "value": 3600,
+   "unit": "s",
+   "estimated": true
+  },
+  {
+   "name": "router renew interval",
+   "group": "connection",
+   "value": 1800,
+   "unit": "s",
+   "estimated": true
+  }
+ ]
+}
