@@ -1,0 +1,56 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach the builds to
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            asset: PeerDesk-Windows-x86_64.zip
+          - os: ubuntu-24.04
+            asset: PeerDesk-Linux-x86_64.tar.gz
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config clang libclang-dev \
+            libpipewire-0.3-dev libspa-0.2-dev libxcb1-dev libxrandr-dev libxkbcommon-dev \
+            libwayland-dev libegl1-mesa-dev libgbm-dev libdrm-dev libdbus-1-dev \
+            libgl1-mesa-dev libxdo-dev libxi-dev libxtst-dev
+      - run: cargo build --release --locked
+      - run: cargo test --release --locked
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory pkg | Out-Null
+          Copy-Item target/release/peerdesk.exe pkg/PeerDesk.exe
+          Compress-Archive -Path pkg/* -DestinationPath ${{ matrix.asset }}
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir pkg
+          cp target/release/peerdesk pkg/peerdesk
+          tar -czf ${{ matrix.asset }} -C pkg peerdesk
+      - name: Attach to release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.inputs.tag || github.ref_name }}" "${{ matrix.asset }}" --clobber

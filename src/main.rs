@@ -1,3 +1,5 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod net;
 
 use eframe::egui::{self, Color32, RichText, Vec2};
