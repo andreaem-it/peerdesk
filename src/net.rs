@@ -13,8 +13,9 @@ use std::time::{Duration, Instant};
 
 pub const DEFAULT_PORT: u16 = 7070;
 pub const FRAME_INTERVAL_MS: u64 = 50;
-pub const JPEG_QUALITY: u8 = 70;
-pub const MAX_FRAME_WIDTH: u32 = 1920;
+pub const JPEG_QUALITY: u8 = 88;
+pub const MAX_FRAME_WIDTH: u32 = 2560;
+pub const TILE: u32 = 128;
 pub const CLIPBOARD_POLL_MS: u64 = 500;
 pub const CONNECT_TIMEOUT_S: u64 = 10;
 pub const ACCEPT_TIMEOUT_S: u64 = 60;
@@ -32,7 +33,7 @@ pub enum Msg {
     Hello(String),
     Accept { control: bool, clipboard: bool },
     Reject,
-    Frame { w: u32, h: u32, jpeg: Vec<u8> },
+    Tiles { w: u32, h: u32, tiles: Vec<Tile> },
     Pointer { x: f32, y: f32 },
     Button { b: u8, down: bool },
     Scroll { dx: i32, dy: i32 },
@@ -51,11 +52,17 @@ impl Msg {
             Msg::Hello(t) => { v.push(1); s(&mut v, t) }
             Msg::Accept { control, clipboard } => v.extend([2, *control as u8, *clipboard as u8]),
             Msg::Reject => v.push(3),
-            Msg::Frame { w, h, jpeg } => {
+            Msg::Tiles { w, h, tiles } => {
                 v.push(4);
-                v.extend(w.to_le_bytes());
-                v.extend(h.to_le_bytes());
-                v.extend_from_slice(jpeg);
+                for n in [*w, *h, tiles.len() as u32] {
+                    v.extend(n.to_le_bytes());
+                }
+                for t in tiles {
+                    for n in [t.x, t.y, t.w, t.h, t.jpeg.len() as u32] {
+                        v.extend(n.to_le_bytes());
+                    }
+                    v.extend_from_slice(&t.jpeg);
+                }
             }
             Msg::Pointer { x, y } => { v.push(5); v.extend(x.to_le_bytes()); v.extend(y.to_le_bytes()) }
             Msg::Button { b, down } => v.extend([6, *b, *down as u8]),
@@ -78,7 +85,7 @@ impl Msg {
             1 => Msg::Hello(text(p)?),
             2 => Msg::Accept { control: *p.first()? != 0, clipboard: *p.get(1)? != 0 },
             3 => Msg::Reject,
-            4 => Msg::Frame { w: u32at(0)?, h: u32at(4)?, jpeg: p.get(8..)?.to_vec() },
+            4 => decode_tiles(p)?,
             5 => Msg::Pointer { x: f32::from_bits(u32at(0)?), y: f32::from_bits(u32at(4)?) },
             6 => Msg::Button { b: *p.first()?, down: *p.get(1)? != 0 },
             7 => Msg::Scroll { dx: u32at(0)? as i32, dy: u32at(4)? as i32 },
@@ -90,6 +97,45 @@ impl Msg {
             _ => return None,
         })
     }
+}
+
+/// A changed square of the screen, as its own JPEG.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tile {
+    pub x: u32,
+    pub y: u32,
+    pub w: u32,
+    pub h: u32,
+    pub jpeg: Vec<u8>,
+}
+
+fn decode_tiles(p: &[u8]) -> Option<Msg> {
+    let mut at = 0usize;
+    let mut take = |n: usize| {
+        let s = p.get(at..at.checked_add(n)?)?;
+        at += n;
+        Some(s)
+    };
+    let mut num = || take(4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
+    let (w, h, n) = (num()?, num()?, num()?);
+    drop(num);
+    let mut tiles = Vec::new();
+    for _ in 0..n {
+        let mut num = || take(4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
+        let (x, y, tw, th, len) = (num()?, num()?, num()?, num()?, num()? as usize);
+        drop(num);
+        tiles.push(Tile { x, y, w: tw, h: th, jpeg: take(len)?.to_vec() });
+    }
+    Some(Msg::Tiles { w, h, tiles })
+}
+
+fn encode_jpeg(rgba: &[u8], w: u32, h: u32) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut e = jpeg_encoder::Encoder::new(&mut out, JPEG_QUALITY);
+    // Full colour (4:4:4): the usual 4:2:0 smears coloured text.
+    e.set_sampling_factor(jpeg_encoder::SamplingFactor::R_4_4_4);
+    e.encode(rgba, w as u16, h as u16, jpeg_encoder::ColorType::Rgba).ok()?;
+    Some(out)
 }
 
 fn nonce(dir: u8, n: u64) -> Nonce {
@@ -367,6 +413,30 @@ fn screen_permission() -> bool {
     true
 }
 
+/// Only the squares that differ from the previous picture (all of them when `full`).
+fn changed_tiles(raw: &[u8], last: &[u8], w: u32, h: u32, full: bool) -> Vec<Tile> {
+    let mut tiles = Vec::new();
+    for y in (0..h).step_by(TILE as usize) {
+        for x in (0..w).step_by(TILE as usize) {
+            let (tw, th) = (TILE.min(w - x), TILE.min(h - y));
+            let mut buf = Vec::with_capacity((tw * th * 4) as usize);
+            let mut changed = full;
+            for row in y..y + th {
+                let s = ((row * w + x) * 4) as usize;
+                let src = &raw[s..s + (tw * 4) as usize];
+                changed |= last.get(s..s + src.len()) != Some(src);
+                buf.extend_from_slice(src);
+            }
+            if changed {
+                if let Some(jpeg) = encode_jpeg(&buf, tw, th) {
+                    tiles.push(Tile { x, y, w: tw, h: th, jpeg });
+                }
+            }
+        }
+    }
+    tiles
+}
+
 /// Returns false when the screen can't be captured at all.
 fn stream_screen(tx: &SharedSender, alive: &AtomicBool, opts: &HostOpts) -> bool {
     let source = if opts.test_pattern { None } else { primary_monitor() };
@@ -375,26 +445,24 @@ fn stream_screen(tx: &SharedSender, alive: &AtomicBool, opts: &HostOpts) -> bool
     }
     let mut sent_any = false;
     let mut last: Vec<u8> = Vec::new();
+    let mut last_size = (0, 0);
     let mut tick = 0;
     while alive.load(Ordering::Relaxed) {
         let t0 = Instant::now();
         if let Some(img) = capture(&source, tick) {
             let f = img.width().div_ceil(MAX_FRAME_WIDTH);
             let img = if f > 1 { image::imageops::thumbnail(&img, img.width() / f, img.height() / f) } else { img };
-            if *img.as_raw() != last {
-                let rgb = image::DynamicImage::ImageRgba8(img.clone()).to_rgb8();
-                let mut jpeg = Vec::new();
-                let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY);
-                if rgb.write_with_encoder(enc).is_ok() {
-                    let m = Msg::Frame { w: img.width(), h: img.height(), jpeg };
-                    if send(tx, &m).is_err() {
-                        break;
-                    }
-                    opts.stats.lock().unwrap().frames_sent += 1;
-                    sent_any = true;
+            let (w, h) = img.dimensions();
+            let tiles = changed_tiles(img.as_raw(), &last, w, h, (w, h) != last_size);
+            if !tiles.is_empty() {
+                if send(tx, &Msg::Tiles { w, h, tiles }).is_err() {
+                    break;
                 }
-                last = img.into_raw();
+                opts.stats.lock().unwrap().frames_sent += 1;
+                sent_any = true;
             }
+            last = img.into_raw();
+            last_size = (w, h);
         } else if !sent_any && tick > 20 {
             return false;
         }
@@ -507,7 +575,8 @@ fn key_from_name(n: &str) -> Option<enigo::Key> {
 
 pub enum ClientEvent {
     Live { tx: SharedSender, ctl: TcpStream, perms: Perms },
-    Frame { w: u32, h: u32, rgba: Vec<u8> },
+    /// Decoded squares: (x, y, width, height, RGBA pixels) on a `w`×`h` picture.
+    Tiles { w: u32, h: u32, tiles: Vec<(u32, u32, u32, u32, Vec<u8>)> },
     Clipboard(String),
     Notice(String),
     Closed { title: String, msg: String },
@@ -587,13 +656,18 @@ fn client_session(
     wake();
     while let Ok(m) = rx.recv() {
         match m {
-            Msg::Frame { w, h, jpeg } => {
-                let Ok(img) = image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg) else { continue };
-                let img = img.to_rgba8();
-                if img.width() == w && img.height() == h {
-                    ev.send(ClientEvent::Frame { w, h, rgba: img.into_raw() }).ok();
-                    wake();
+            Msg::Tiles { w, h, tiles } => {
+                let mut out = Vec::with_capacity(tiles.len());
+                for t in tiles {
+                    let fits = t.x.checked_add(t.w).is_some_and(|r| r <= w) && t.y.checked_add(t.h).is_some_and(|b| b <= h);
+                    let Ok(img) = image::load_from_memory_with_format(&t.jpeg, image::ImageFormat::Jpeg) else { continue };
+                    let img = img.to_rgba8();
+                    if fits && img.dimensions() == (t.w, t.h) {
+                        out.push((t.x, t.y, t.w, t.h, img.into_raw()));
+                    }
                 }
+                ev.send(ClientEvent::Tiles { w, h, tiles: out }).ok();
+                wake();
             }
             Msg::Clipboard(t) if perms.clipboard => {
                 ev.send(ClientEvent::Clipboard(t)).ok();
@@ -620,7 +694,7 @@ mod tests {
         for m in [
             Msg::Hello("anna".into()),
             Msg::Accept { control: true, clipboard: false },
-            Msg::Frame { w: 3, h: 2, jpeg: vec![1, 2, 3] },
+            Msg::Tiles { w: 300, h: 200, tiles: vec![Tile { x: 128, y: 0, w: 128, h: 128, jpeg: vec![1, 2, 3] }, Tile { x: 0, y: 128, w: 44, h: 72, jpeg: vec![] }] },
             Msg::Pointer { x: 0.25, y: 0.75 },
             Msg::Scroll { dx: -2, dy: 3 },
             Msg::Key { name: "Enter".into(), mods: MOD_CMD | MOD_SHIFT },
@@ -646,5 +720,24 @@ mod tests {
         let (mut tx, _) = handshake(TcpStream::connect(a).unwrap(), "222222222", false).unwrap();
         tx.send(&Msg::Hello("x".into())).unwrap();
         assert_eq!(h.join().unwrap(), Err(io::ErrorKind::PermissionDenied));
+    }
+}
+
+#[cfg(test)]
+mod tile_tests {
+    use super::*;
+
+    #[test]
+    fn only_changed_tiles_are_sent() {
+        let (w, h) = (300u32, 200u32);
+        let a = vec![200u8; (w * h * 4) as usize];
+        assert_eq!(changed_tiles(&a, &[], w, h, true).len(), 3 * 2);
+        let mut b = a.clone();
+        b[((150 * w + 290) * 4) as usize] = 0; // inside the bottom-right tile
+        let t = changed_tiles(&b, &a, w, h, false);
+        assert_eq!(t.len(), 1);
+        assert_eq!((t[0].x, t[0].y, t[0].w, t[0].h), (256, 128, 44, 72));
+        let img = image::load_from_memory_with_format(&t[0].jpeg, image::ImageFormat::Jpeg).unwrap();
+        assert_eq!((img.width(), img.height()), (44, 72));
     }
 }

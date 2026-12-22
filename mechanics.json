@@ -89,14 +89,14 @@
   {
    "name": "jpeg quality",
    "group": "video",
-   "value": 70,
+   "value": 88,
    "unit": "%",
    "estimated": true
   },
   {
    "name": "max frame width",
    "group": "video",
-   "value": 1920,
+   "value": 2560,
    "unit": "px",
    "estimated": true
   },
@@ -144,6 +144,19 @@
    "group": "connection",
    "value": 1800,
    "unit": "s",
+   "estimated": true
+  },
+  {
+   "name": "screen tile size",
+   "group": "video",
+   "value": 128,
+   "unit": "px",
+   "estimated": true
+  },
+  {
+   "name": "jpeg chroma",
+   "group": "video",
+   "value": "4:4:4",
    "estimated": true
   }
  ]

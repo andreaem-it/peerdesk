@@ -244,14 +244,19 @@ impl App {
                     c.control = perms.control;
                     c.clipboard = perms.clipboard;
                 }
-                ClientEvent::Frame { w, h, rgba } => {
-                    let img = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
+                ClientEvent::Tiles { w, h, tiles } => {
+                    let size = [w as usize, h as usize];
                     if let Some(t) = self.selftest.as_mut() {
-                        t.frame_size = Some((w as usize, h as usize));
+                        t.frame_size = Some((size[0], size[1]));
                     }
-                    match c.tex.as_mut() {
-                        Some(t) => t.set(img, egui::TextureOptions::LINEAR),
-                        None => c.tex = Some(ctx.load_texture("remote", img, egui::TextureOptions::LINEAR)),
+                    let opts = egui::TextureOptions::LINEAR;
+                    if c.tex.as_ref().map(|t| t.size()) != Some(size) {
+                        c.tex = Some(ctx.load_texture("remote", egui::ColorImage::new(size, Color32::BLACK), opts));
+                    }
+                    let tex = c.tex.as_mut().unwrap();
+                    for (x, y, tw, th, rgba) in tiles {
+                        let img = egui::ColorImage::from_rgba_unmultiplied([tw as usize, th as usize], &rgba);
+                        tex.set_partial([x as usize, y as usize], img, opts);
                     }
                 }
                 ClientEvent::Closed { title, msg } => {

@@ -34,9 +34,9 @@ other over one TCP connection, with no relay server in between (like AnyDesk's
 | Value | Here | Source |
 |---|---|---|
 | Frame interval | 50 ms (up to 20 images per second) | estimated – AnyDesk's codec and rate are unknown (unk_ecfcc2a1e044c4da) |
-| Image format | JPEG, quality 70 | estimated (AnyDesk uses its own codec) |
-| Largest width sent | 1920 px (Retina screens are halved) | estimated |
-| Unchanged screen | not sent again | estimated |
+| Image format | The screen is cut into 128×128 squares; only squares that changed are sent, each as a JPEG at quality 88 with full colour (4:4:4) | estimated (AnyDesk uses its own codec) |
+| Largest width sent | 2560 px (wider screens are halved) | estimated |
+| Unchanged squares | not sent again | estimated |
 | Remote picture | scaled to fit the window, aspect kept | estimated |
 
 ## Input (controls)
