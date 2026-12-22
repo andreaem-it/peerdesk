@@ -4,6 +4,9 @@ set -e
 cd "$(dirname "$0")"
 VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
 
+# Older targets make the linker pull Swift overlays (libswiftCoreMedia) that
+# macOS 12 lacks; 12.3 is also the first version with ScreenCaptureKit.
+export MACOSX_DEPLOYMENT_TARGET=12.3
 cargo build --release --target aarch64-apple-darwin
 cargo build --release --target x86_64-apple-darwin
 
@@ -35,7 +38,7 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
-  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>LSMinimumSystemVersion</key><string>12.3</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSScreenCaptureUsageDescription</key><string>PeerDesk mostra il tuo schermo solo a chi hai accettato.</string>
 </dict></plist>
