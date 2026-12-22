@@ -882,22 +882,42 @@ fn txt(t: &str, size: f32, family: &str) -> RichText {
 }
 
 /// macOS system faces when present, egui's built-in fonts otherwise.
+/// Index of the face called `name` inside a font file, if it is there and readable.
+fn face_index(bytes: &[u8], name: &str) -> Option<u32> {
+    let count = ttf_parser::fonts_in_collection(bytes).unwrap_or(1);
+    (0..count).find(|&i| {
+        ttf_parser::Face::parse(bytes, i).is_ok_and(|f| {
+            f.names().into_iter().any(|n| {
+                // Mac-platform names are single-byte, which to_string() skips.
+                let text = n.to_string().unwrap_or_else(|| n.name.iter().map(|&c| c as char).collect());
+                n.name_id == ttf_parser::name_id::FULL_NAME && text == name
+            })
+        })
+    })
+}
+
+/// macOS system faces when present, egui's built-in fonts otherwise.
+/// Faces are found by name: their order inside the files differs between macOS versions.
 fn install_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     let base_prop = fonts.families[&egui::FontFamily::Proportional].clone();
     let base_mono = fonts.families[&egui::FontFamily::Monospace].clone();
-    for (family, path, index, fallback) in [
-        (REGULAR, "/System/Library/Fonts/HelveticaNeue.ttc", 0, &base_prop),
-        (MEDIUM, "/System/Library/Fonts/HelveticaNeue.ttc", 10, &base_prop),
-        (BOLD, "/System/Library/Fonts/HelveticaNeue.ttc", 1, &base_prop),
-        (MONO, "/System/Library/Fonts/Menlo.ttc", 1, &base_mono),
+    let helvetica = std::fs::read("/System/Library/Fonts/HelveticaNeue.ttc").ok();
+    let menlo = std::fs::read("/System/Library/Fonts/Menlo.ttc").ok();
+    for (family, file, face, fallback) in [
+        (REGULAR, &helvetica, "Helvetica Neue", &base_prop),
+        (MEDIUM, &helvetica, "Helvetica Neue Medium", &base_prop),
+        (BOLD, &helvetica, "Helvetica Neue Bold", &base_prop),
+        (MONO, &menlo, "Menlo Bold", &base_mono),
     ] {
         let mut chain = Vec::new();
-        if let Ok(bytes) = std::fs::read(path) {
-            let mut data = egui::FontData::from_owned(bytes);
-            data.index = index;
-            fonts.font_data.insert(family.into(), data);
-            chain.push(family.to_string());
+        if let Some(bytes) = file {
+            if let Some(index) = face_index(bytes, face) {
+                let mut data = egui::FontData::from_owned(bytes.clone());
+                data.index = index;
+                fonts.font_data.insert(family.into(), data);
+                chain.push(family.to_string());
+            }
         }
         chain.extend(fallback.iter().cloned());
         fonts.families.insert(egui::FontFamily::Name(family.into()), chain);
@@ -1127,6 +1147,17 @@ fn fetch_public_ip() -> Option<String> {
 }
 
 fn main() -> eframe::Result {
+    // A crash leaves its reason in ~/Library/Logs/PeerDesk.log (temp folder elsewhere).
+    let log = std::env::var_os("HOME")
+        .filter(|_| cfg!(target_os = "macos"))
+        .map(|h| PathBuf::from(h).join("Library/Logs/PeerDesk.log"))
+        .unwrap_or_else(|| std::env::temp_dir().join("PeerDesk.log"));
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let bt = std::backtrace::Backtrace::force_capture();
+        std::fs::write(&log, format!("PeerDesk {} crashed: {info}\n\n{bt}\n", env!("CARGO_PKG_VERSION"))).ok();
+        default_hook(info);
+    }));
     let args: Vec<String> = std::env::args().collect();
     let arg = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).map(PathBuf::from);
     let screenshot = arg("--screenshot");
@@ -1185,5 +1216,16 @@ mod router_probe {
         let r = state.lock().unwrap().clone();
         println!("router state: {}", match r { super::Router::Open { ip } => format!("open on {ip}"), super::Router::SharedIp => "shared".into(), super::Router::Unavailable => "unavailable".into(), super::Router::Searching => "searching".into() });
         m.close();
+    }
+}
+
+#[cfg(test)]
+mod font_check {
+    #[test]
+    fn faces_found_by_name_or_skipped() {
+        if let Ok(b) = std::fs::read("/System/Library/Fonts/HelveticaNeue.ttc") {
+            assert!(super::face_index(&b, "Helvetica Neue Bold").is_some());
+            assert_eq!(super::face_index(&b, "No Such Face"), None);
+        }
     }
 }
